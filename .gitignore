@@ -1,0 +1,32 @@
+# 依赖与构建产物
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+
+# 环境变量与密钥（含模型 Key、JWT 密钥，绝不能提交）
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 日志与本地数据库
+logs/
+backend/logs/
+*.log
+*.sqlite3
+*.db
+
+# 平台本地状态
+.mgx/
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
