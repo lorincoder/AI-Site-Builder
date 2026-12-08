@@ -5,12 +5,14 @@ import pkgutil
 import traceback
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
+from typing import Optional
 
 from core.config import settings
 from core.environment import get_env_bool
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRouter
 from utils.logging_utils import cleanup_old_log_files
 
@@ -163,6 +165,21 @@ setup_logging()
 include_routers_from_package(app, "routers")
 
 
+# ---------------------------------------------------------------------------
+# 生产构建托管：把 frontend/dist 直接由后端提供给浏览器
+# 有 dist 时 / 与前端路由都返回 index.html（SPA 回退），/api 仍走后端路由；
+# 没有 dist 时行为不变，本地开发继续用 3000 端口的 vite dev server。
+# ---------------------------------------------------------------------------
+FRONTEND_DIST_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+RESERVED_PATH_PREFIXES = ("api/", "openapi", "redoc", "docs")
+
+
+def frontend_index_file() -> Optional[Path]:
+    """Return the built index.html when a production build is available."""
+    index = FRONTEND_DIST_DIR / "index.html"
+    return index if index.is_file() else None
+
+
 # Add exception handler for all exceptions except HTTPException
 @app.exception_handler(Exception)
 async def general_exception_handler(request: Request, exc: Exception):
@@ -198,12 +215,33 @@ async def general_exception_handler(request: Request, exc: Exception):
 
 @app.get("/")
 def root():
+    index = frontend_index_file()
+    if index is not None:
+        return FileResponse(index)
     return {"message": "FastAPI Modular Template is running"}
 
 
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+async def spa_fallback(full_path: str):
+    """SPA 回退：非 /api 的前端路径统一返回 index.html，交给 React Router 处理。"""
+    if full_path.startswith(RESERVED_PATH_PREFIXES):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+    index = frontend_index_file()
+    if index is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+    if full_path:
+        candidate = (FRONTEND_DIST_DIR / full_path).resolve()
+        if candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST_DIR.resolve())):
+            return FileResponse(candidate)
+
+    return FileResponse(index)
 
 
 def run_in_debug_mode(app: FastAPI):
